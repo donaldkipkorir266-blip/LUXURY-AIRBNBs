@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mvuli Luxury Stays | Cloud Managed</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+    <style>
+        :root { --primary: #c5a059; --dark: #1a1a1a; --light: #f9f9f9; }
+        body { font-family: 'Inter', sans-serif; background-color: var(--light); color: var(--dark); scroll-behavior: smooth; }
+        .gold-btn { background-color: var(--primary); color: white; transition: all 0.3s ease; }
+        .gold-btn:hover { background-color: #b38f4d; transform: translateY(-2px); }
+        .hero-gradient { background: linear-gradient(rgba(0,0,0,0.5), rgba(0,0,0,0.5)); }
+        .page-transition { animation: fadeIn 0.4s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .whatsapp-float { position: fixed; bottom: 30px; right: 30px; background-color: #25d366; color: white; width: 60px; height: 60px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 30px; box-shadow: 2px 2px 10px rgba(0,0,0,0.2); z-index: 1000; }
+        .secret-admin-trigger { cursor: default; color: transparent; transition: color 0.3s; }
+        .secret-admin-trigger:hover { color: #4b5563; cursor: pointer; }
+        .loader { border-top-color: #c5a059; animation: spinner 1.5s linear infinite; }
+        @keyframes spinner { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+    <nav id="main-nav" class="bg-white shadow-sm sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 h-20 flex justify-between items-center">
+            <span class="text-2xl font-bold tracking-tighter cursor-pointer" onclick="navigateTo('home')">
+                MVULI<span class="text-yellow-600">STAY</span>
+            </span>
+            <div class="hidden md:flex items-center space-x-8 text-sm font-medium">
+                <a href="javascript:void(0)" onclick="navigateTo('home')">Home</a>
+                <a href="javascript:void(0)" onclick="navigateTo('rooms')">Apartments</a>
+                <a href="javascript:void(0)" onclick="navigateTo('booking')" class="gold-btn px-6 py-2 rounded-full">Book Now</a>
+            </div>
+        </div>
+    </nav>
+
+    <div id="loading-overlay" class="fixed inset-0 bg-white z-[100] flex flex-col items-center justify-center">
+        <div class="loader w-12 h-12 border-4 border-gray-200 rounded-full mb-4"></div>
+        <p class="text-gray-500 font-medium">Syncing with cloud...</p>
+    </div>
+
+    <div id="app-content"></div>
+
+    <footer class="bg-gray-900 text-white pt-16 pb-8 mt-20">
+        <div class="max-w-7xl mx-auto px-4 text-center text-gray-500 text-xs">
+            &copy; 2024 Mvuli Stay. <span class="secret-admin-trigger" onclick="navigateTo('admin-login')">Admin Management</span>
+        </div>
+    </footer>
+
+    <a href="https://wa.me/254715760761" class="whatsapp-float" target="_blank"><i class="fab fa-whatsapp"></i></a>
+
+    <!-- Firebase SDKs -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // CONFIG
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'mvuli-stay-v3';
+        const ADMIN_PASS = "admin123";
+
+        // STATE
+        let appState = null;
+        let isAdminAuthenticated = sessionStorage.getItem('admin_auth') === 'true';
+
+        // INITIALIZE CLOUD DATA
+        async function initApp() {
+            // RULE 3: Auth Before Queries
+            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                await signInWithCustomToken(auth, __initial_auth_token);
+            } else {
+                await signInAnonymously(auth);
+            }
+            
+            // RULE 1: Strict Paths - Fix segments to be even (6 segments)
+            // Path: /artifacts/{appId}/public/data/{collectionName}/{documentId}
+            const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'site_settings', 'main');
+            
+            // Listen for real-time updates across all devices
+            onSnapshot(docRef, (snap) => {
+                if (snap.exists()) {
+                    appState = snap.data();
+                } else {
+                    // Setup default data if cloud is empty
+                    appState = {
+                        hero: { title: "Luxury Short Stays", description: "Experience Nairobi hospitality.", image: "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?w=1200" },
+                        rooms: [
+                             { id: 1, name: "Royal Suite", price: 15000, images: ["https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=800"] }
+                        ],
+                        gallery: [],
+                        bookings: [],
+                        referrals: ["WELCOME"]
+                    };
+                    saveToCloud();
+                }
+                document.getElementById('loading-overlay').classList.add('hidden');
+                renderCurrentPage();
+            }, (err) => {
+                console.error("Cloud Error:", err);
+                document.getElementById('loading-overlay').innerHTML = `<p class='text-red-500'>Connection Error. Please refresh.</p>`;
+            });
+        }
+
+        async function saveToCloud() {
+            if (!appState || !auth.currentUser) return;
+            // Ensure even segments: artifacts(1)/appId(2)/public(3)/data(4)/site_settings(5)/main(6)
+            const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'site_settings', 'main');
+            await setDoc(docRef, appState);
+        }
+
+        // NAVIGATION
+        window.navigateTo = (page, params = {}) => {
+            window.location.hash = page;
+            window.currentParams = params;
+            renderCurrentPage();
+        };
+
+        function renderCurrentPage() {
+            const page = window.location.hash.substring(1) || 'home';
+            const content = document.getElementById('app-content');
+            if (!appState) return;
+
+            if (page === 'admin-dashboard' && !isAdminAuthenticated) return renderAdminLogin(content);
+
+            switch(page) {
+                case 'home': renderHome(content); break;
+                case 'rooms': renderRooms(content); break;
+                case 'booking': renderBooking(content, window.currentParams); break;
+                case 'admin-login': renderAdminLogin(content); break;
+                case 'admin-dashboard': renderAdminDashboard(content); break;
+                default: renderHome(content);
+            }
+        }
+
+        function renderHome(container) {
+            container.innerHTML = `
+                <section class="relative h-[80vh] flex items-center justify-center text-center text-white p-4">
+                    <img src="${appState.hero.image}" class="absolute inset-0 w-full h-full object-cover">
+                    <div class="absolute inset-0 hero-gradient"></div>
+                    <div class="relative z-10 max-w-4xl">
+                        <h1 class="text-5xl md:text-7xl font-black mb-6">${appState.hero.title}</h1>
+                        <p class="text-xl mb-10 opacity-90">${appState.hero.description}</p>
+                        <button onclick="navigateTo('rooms')" class="gold-btn px-10 py-4 rounded-full font-bold">Explore Apartments</button>
+                    </div>
+                </section>
+                <section class="py-20 max-w-7xl mx-auto px-4">
+                    <h2 class="text-3xl font-bold mb-10">Featured Units</h2>
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                        ${appState.rooms.map(r => `
+                            <div class="bg-white rounded-2xl overflow-hidden shadow-lg">
+                                <img src="${r.images[0]}" class="h-64 w-full object-cover">
+                                <div class="p-6">
+                                    <h3 class="text-xl font-bold">${r.name}</h3>
+                                    <p class="text-yellow-600 font-bold mb-4">KES ${r.price.toLocaleString()}</p>
+                                    <button onclick="navigateTo('booking', {id: ${r.id}})" class="w-full py-3 border border-yellow-600 text-yellow-600 rounded-xl font-bold">Book Now</button>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                </section>
+            `;
+        }
+
+        function renderRooms(container) {
+            container.innerHTML = `
+                <div class="max-w-7xl mx-auto px-4 py-20">
+                    <h2 class="text-4xl font-black mb-12">Available Apartments</h2>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-10">
+                         ${appState.rooms.map(r => `
+                            <div class="bg-white rounded-3xl overflow-hidden shadow-xl flex flex-col md:flex-row">
+                                <img src="${r.images[0]}" class="md:w-1/2 h-64 md:h-auto object-cover">
+                                <div class="p-8 md:w-1/2">
+                                    <h3 class="text-2xl font-bold mb-2">${r.name}</h3>
+                                    <p class="text-yellow-600 font-black text-xl mb-6">KES ${r.price.toLocaleString()}</p>
+                                    <button onclick="navigateTo('booking', {id: ${r.id}})" class="gold-btn w-full py-4 rounded-xl font-bold">Reserve Now</button>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderBooking(container, params) {
+            container.innerHTML = `
+                <div class="max-w-2xl mx-auto px-4 py-20">
+                    <div class="bg-white p-10 rounded-3xl shadow-xl border">
+                        <h2 class="text-3xl font-bold mb-8 text-center">Reservation</h2>
+                        <div class="space-y-6">
+                            <input type="text" id="bk-name" placeholder="Your Name" class="w-full p-4 bg-gray-50 border rounded-xl">
+                            <input type="text" id="bk-phone" placeholder="WhatsApp Number" class="w-full p-4 bg-gray-50 border rounded-xl">
+                            <button onclick="submitBooking()" class="gold-btn w-full py-4 rounded-xl font-bold text-lg">Confirm Booking</button>
+                        </div>
+                    </div>
+                </div>
+            `;
+            window.submitBooking = () => {
+                const name = document.getElementById('bk-name').value;
+                if(!name) return alert("Please enter your name");
+                const newBooking = {
+                    id: Date.now(),
+                    guest: name,
+                    room: "Selected Unit",
+                    timestamp: new Date().toISOString()
+                };
+                appState.bookings.push(newBooking);
+                saveToCloud();
+                container.innerHTML = `<div class="text-center py-20"><h2 class="text-3xl font-bold">Booking Sent!</h2><p class="mt-4">We will contact you shortly.</p></div>`;
+            };
+        }
+
+        function renderAdminLogin(container) {
+            container.innerHTML = `
+                <div class="min-h-[60vh] flex items-center justify-center p-4">
+                    <div class="bg-white p-10 rounded-3xl shadow-2xl w-full max-w-md border text-center">
+                        <h2 class="text-2xl font-bold mb-6">Cloud Admin Access</h2>
+                        <input type="password" id="admin-p" placeholder="Password" class="w-full p-4 bg-gray-50 border rounded-xl mb-4 text-center">
+                        <button id="auth-btn" class="w-full bg-gray-900 text-white py-4 rounded-xl font-bold">Login</button>
+                    </div>
+                </div>
+            `;
+            document.getElementById('auth-btn').onclick = () => {
+                if (document.getElementById('admin-p').value === ADMIN_PASS) {
+                    isAdminAuthenticated = true;
+                    sessionStorage.setItem('admin_auth', 'true');
+                    navigateTo('admin-dashboard');
+                } else { alert("Wrong password"); }
+            };
+        }
+
+        function renderAdminDashboard(container) {
+            container.innerHTML = `
+                <div class="max-w-7xl mx-auto px-4 py-10">
+                    <div class="flex justify-between items-center mb-10">
+                        <h1 class="text-4xl font-black">Cloud Controller</h1>
+                        <button onclick="logout()" class="text-red-500 font-bold">Logout</button>
+                    </div>
+                    
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-10">
+                        <div class="bg-white p-8 rounded-2xl shadow border">
+                            <h3 class="font-bold mb-6">Edit Hero (Global Update)</h3>
+                            <input id="ed-t" value="${appState.hero.title}" class="w-full p-3 border mb-4 rounded">
+                            <textarea id="ed-d" class="w-full p-3 border mb-4 rounded">${appState.hero.description}</textarea>
+                            <button onclick="updateHero()" class="gold-btn w-full py-3 rounded">Save to Cloud</button>
+                        </div>
+
+                        <div class="bg-white p-8 rounded-2xl shadow border">
+                            <h3 class="font-bold mb-6">Live Bookings</h3>
+                            <div class="space-y-4">
+                                ${appState.bookings.length === 0 ? '<p>No bookings yet.</p>' : appState.bookings.map(b => `
+                                    <div class="p-4 bg-gray-50 rounded flex justify-between items-center">
+                                        <div><b>${b.guest}</b><br><small>${new Date(b.id).toLocaleString()}</small></div>
+                                        <button onclick="deleteBooking(${b.id})" class="text-red-500 text-sm">Delete</button>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // GLOBAL ACTIONS
+        window.updateHero = () => {
+            appState.hero.title = document.getElementById('ed-t').value;
+            appState.hero.description = document.getElementById('ed-d').value;
+            saveToCloud();
+            alert("Updated on all devices!");
+        };
+
+        window.deleteBooking = (id) => {
+            appState.bookings = appState.bookings.filter(b => b.id !== id);
+            saveToCloud();
+        };
+
+        window.logout = () => {
+            isAdminAuthenticated = false;
+            sessionStorage.removeItem('admin_auth');
+            navigateTo('home');
+        };
+
+        // KEYBOARD SHORTCUT
+        document.addEventListener('keydown', (e) => {
+            if (e.shiftKey && e.code === 'KeyA') navigateTo('admin-login');
+        });
+
+        initApp();
+    </script>
+</body>
+</html>
